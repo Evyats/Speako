@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .audio import Recorder
 from .config import Preset, Settings, load_settings, save_settings
-from .hotkey import GlobalHotkey
+from .hotkey import GlobalHotkey, parse_hotkey
 from .pipeline import ProcessingCancelled, process_audio
 from .ui import PresetChooser, SettingsDialog, StatusPopup, app_icon, theme_stylesheet
 
@@ -113,9 +113,15 @@ class SpeakoController(QObject):
         self.app = app
         self.quitting = False
         self.settings = load_settings()
+        try:
+            parse_hotkey(self.settings.hotkey)
+        except ValueError:
+            logging.warning("Unsupported saved shortcut; using the default")
+            self.settings.hotkey = Settings().hotkey
         app.setStyleSheet(theme_stylesheet(self.settings.theme == "dark"))
         self.recorder = Recorder()
         self.recording = False
+        self.capture_error: str | None = None
         self.processing = False
         self.popup = StatusPopup()
         self.chooser = PresetChooser()
@@ -191,11 +197,8 @@ class SpeakoController(QObject):
     def _hotkey_released(self) -> None:
         logging.info("Hotkey released; hiding chooser")
         self.chooser.hide()
-        if self.recording and not self.active_preset.uses_microphone:
-            # Nothing to keep listening for — run the flow immediately
-            # instead of waiting for a second press of the hotkey. This
-            # only fires on release, not while still browsing presets
-            # with the arrow keys or hovering one with the mouse.
+        if self.recording and (self.capture_error is not None or not self.active_preset.uses_microphone):
+            # Wait until the user finishes browsing before committing to the source.
             self.toggle()
 
     @Slot(int)
@@ -204,7 +207,13 @@ class SpeakoController(QObject):
             return
         self.active_preset_index = index
         self.chooser.show_presets(self.settings.presets, index, above=self.popup)
-        self.popup.show_status(f"Listening · {self.active_preset.name}", True)
+        self._show_input_status()
+
+    def _show_input_status(self) -> None:
+        if self.capture_error is not None:
+            self.popup.show_status(f"Microphone unavailable · {self.active_preset.name}")
+        else:
+            self.popup.show_status(f"Listening · {self.active_preset.name}", True)
 
     @Slot()
     def _preset_next(self) -> None:
@@ -235,20 +244,29 @@ class SpeakoController(QObject):
             try:
                 self.target_window = foreground_window()
                 self.recording_started_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
-                self.recorder.start(self.settings.input_device)
+                self.capture_error = None
+                try:
+                    self.recorder.start(self.settings.input_device)
+                except Exception as exc:
+                    self.capture_error = str(exc) or "Could not start microphone capture"
                 self.recording = True
-                self.popup.show_status(f"Listening · {self.active_preset.name}", True)
+                self._show_input_status()
             except Exception as exc:
                 self._error(str(exc))
             return
         preset = self.active_preset
         try:
-            try:
-                audio = self.recorder.stop()
-            except RuntimeError:
+            audio = None
+            if self.capture_error is not None:
                 if preset.uses_microphone:
-                    raise
-                audio = None
+                    raise RuntimeError(self.capture_error)
+            else:
+                try:
+                    audio = self.recorder.stop()
+                except Exception:
+                    if preset.uses_microphone:
+                        raise
+                    logging.debug("Discarding failed capture for clipboard preset", exc_info=True)
             self.recording = False
             self.processing = True
             self.popup.show_status("Preparing audio…" if preset.uses_microphone else "Reading clipboard…")

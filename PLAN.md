@@ -25,3 +25,24 @@ Priority: High
 
 - [x] Request cancellation on Quit and defer application exit until the worker thread finishes.
 - [x] Verify that quitting during an in-flight request exits cleanly and leaves history readable.
+
+### 3. Allow clipboard presets when microphone capture fails — Codex — Complete
+
+Priority: Medium
+
+- [x] Keep the preset chooser usable after a microphone startup failure and report that failure if the user selects a microphone preset.
+- [x] Verify that a clipboard preset completes with microphone access denied and that a microphone preset reports the device error.
+
+### 4. Validate recording shortcuts before saving — Codex — Complete
+
+Priority: Medium
+
+- [x] Make the shortcut editor and global listener accept the same key combinations. Preserve the working shortcut when validation fails.
+- [x] Check F8, Ctrl+K followed by Ctrl+C, and the default Ctrl+Alt+Space. Each must either activate as entered or be rejected before saving.
+
+### 5. Preserve literal text in node instructions — Codex — Complete
+
+Priority: Medium
+
+- [x] Load and edit instructions as plain text.
+- [x] Verify that opening and saving `Return <b>literal</b> tags.` preserves the exact prompt, including both tags.

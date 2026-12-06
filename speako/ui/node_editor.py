@@ -31,7 +31,9 @@ class NodeEditor(ThemedDialog):
         form.addRow("Reasoning effort", self.reasoning)
 
         layout.addWidget(QLabel("Instructions"))
-        self.prompt = QTextEdit(node.prompt)
+        self.prompt = QTextEdit()
+        self.prompt.setAcceptRichText(False)
+        self.prompt.setPlainText(node.prompt)
         layout.addWidget(self.prompt, 1)
 
         self.error_label = self._notice_label()
@@ -46,4 +48,4 @@ class NodeEditor(ThemedDialog):
         self.accept()
 
     def value(self, enabled: bool = True) -> PipelineNode:
-        return PipelineNode(self.name.text().strip(), self.prompt.toPlainText().strip(), enabled, self.model.currentData(), self.reasoning.currentData())
+        return PipelineNode(self.name.text().strip(), self.prompt.toPlainText(), enabled, self.model.currentData(), self.reasoning.currentData())

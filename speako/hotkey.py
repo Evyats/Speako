@@ -14,15 +14,25 @@ SPECIAL_KEYS = {
     "win": keyboard.Key.cmd,
     "space": keyboard.Key.space,
     "tab": keyboard.Key.tab,
+    **{key.name: key for key in keyboard.Key if key.name.startswith("f") and key.name[1:].isdigit()},
 }
 
 
 def parse_hotkey(sequence: str) -> set[object]:
-    keys: set[object] = set()
-    for part in sequence.lower().split("+"):
-        token = part.strip()
-        keys.add(SPECIAL_KEYS[token] if token in SPECIAL_KEYS else keyboard.KeyCode.from_char(token))
-    return keys
+    if not isinstance(sequence, str) or not sequence.strip():
+        raise ValueError("Record a shortcut before saving.")
+    if ", " in sequence:
+        raise ValueError("Use one key combination for the recording shortcut.")
+    *modifiers, key = sequence.strip().lower().split("+")
+    if any(mod not in {"ctrl", "alt", "shift", "meta", "win"} for mod in modifiers):
+        raise ValueError("Use one key combination for the recording shortcut.")
+    if key in SPECIAL_KEYS:
+        trigger = SPECIAL_KEYS[key]
+    elif len(key) == 1 and key.isprintable():
+        trigger = keyboard.KeyCode.from_char(key)
+    else:
+        raise ValueError("Unsupported shortcut key. Try a letter, function key, Space, or Tab.")
+    return {trigger, *(SPECIAL_KEYS[mod] for mod in modifiers)}
 
 
 def to_pynput(sequence: str) -> str:
@@ -52,8 +62,9 @@ class GlobalHotkey:
         self.active = False
         self._listener: keyboard.Listener | None = None
 
-    @staticmethod
-    def _canonical(key):
+    def _canonical(self, key):
+        if isinstance(key, keyboard.KeyCode) and self._listener is not None:
+            return self._listener.canonical(key)
         aliases = {
             keyboard.Key.ctrl_l: keyboard.Key.ctrl, keyboard.Key.ctrl_r: keyboard.Key.ctrl,
             keyboard.Key.alt_l: keyboard.Key.alt, keyboard.Key.alt_r: keyboard.Key.alt,

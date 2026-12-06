@@ -3,7 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
+from PySide6.QtCore import QEventLoop, QObject, QTimer
+from PySide6.QtWidgets import QApplication
 
 from speako.app import SpeakoController
 from speako.config import Preset, Settings
@@ -12,7 +13,7 @@ from speako.history import load_recent_recordings
 
 @pytest.fixture
 def controller():
-    qt = QCoreApplication.instance() or QCoreApplication([])
+    qt = QApplication.instance() or QApplication([])
     ctrl = SpeakoController.__new__(SpeakoController)
     QObject.__init__(ctrl)
     ctrl.app = MagicMock()
@@ -77,3 +78,33 @@ def test_quit_during_request_waits_for_thread_and_history(controller, monkeypatc
     controller.app.quit.assert_called_once()
     assert controller.thread is None
     assert load_recent_recordings()[0]["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("use_clipboard", [True, False])
+def test_choose_preset_after_microphone_denied(controller, monkeypatch, tmp_path, use_clipboard):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("speako.pipeline.OpenAI", MagicMock())
+    monkeypatch.setattr("speako.app.foreground_window", lambda: 11)
+    controller.recorder = MagicMock()
+    controller.recorder.start.side_effect = PermissionError("Microphone access denied")
+    controller.settings.presets = [Preset("Voice"), Preset("Clipboard", uses_microphone=False)]
+    controller.settings.auto_paste = controller.processing = False
+    controller.app.clipboard().text.return_value = "clipboard input"
+    controller._hotkey_pressed()
+    controller.chooser.show_presets.assert_called_once()
+    if use_clipboard:
+        controller._select_preset(1)
+    controller._hotkey_released()
+    controller.recorder.stop.assert_not_called()
+    assert not controller.recording
+    if use_clipboard:
+        loop = QEventLoop()
+        controller.thread.finished.connect(loop.quit)
+        QTimer.singleShot(5000, loop, loop.quit)
+        loop.exec()
+        controller.app.clipboard().setText.assert_called_once_with("clipboard input")
+        assert load_recent_recordings()[0]["status"] == "completed"
+    else:
+        controller.popup.show_error.assert_called_once_with("Microphone access denied", auto_hide_ms=6000)
+        assert not controller.processing

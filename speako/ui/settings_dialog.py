@@ -12,6 +12,7 @@ from PySide6.QtCore import Signal
 
 from ..audio import input_devices
 from ..config import Settings
+from ..hotkey import parse_hotkey
 from .common import EditableRow, ThemedDialog, button_row, form_layout, move_item, populate_reorderable_list
 from .history_view import HistoryView
 from .models import TRANSCRIBE_MODELS, ModelCombo
@@ -167,9 +168,11 @@ class SettingsDialog(ThemedDialog):
             self._load_presets()
 
     def _save(self) -> None:
-        hotkey = self.hotkey.keySequence().toString()
-        if not hotkey:
-            self._show_notice(self.notice, "Record a shortcut before saving.")
+        hotkey = self.hotkey.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
+        try:
+            parse_hotkey(hotkey)
+        except ValueError as exc:
+            self._show_notice(self.notice, str(exc))
             return
         self.settings = Settings(
             hotkey=hotkey,

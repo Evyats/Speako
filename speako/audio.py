@@ -25,14 +25,19 @@ class Recorder:
             with self._lock:
                 self._chunks.append(indata.copy())
 
-        self._stream = sd.InputStream(
+        stream = sd.InputStream(
             samplerate=self.sample_rate,
             channels=1,
             dtype="float32",
             device=device,
             callback=callback,
         )
-        self._stream.start()
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        self._stream = stream
 
     def stop(self) -> io.BytesIO:
         if self._stream is None:
