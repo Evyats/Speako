@@ -1,7 +1,37 @@
-from speako.config import Settings, agent_nodes
+import json
+
+import pytest
+
+from speako.config import Settings, agent_nodes, config_path, load_settings
 from pynput import keyboard
 
 from speako.hotkey import GlobalHotkey, to_pynput
+
+
+@pytest.mark.parametrize("raw", [
+    {"presets": [{}]},
+    {"presets": []},
+    {"presets": [{"name": "  "}]},
+    {"presets": [{"name": "Voice", "nodes": [{"name": "Clean", "prompt": None}]}]},
+    {"presets": [{"name": "Voice", "uses_microphone": "false"}]},
+    None,
+])
+def test_malformed_presets_are_backed_up_and_replaced_by_defaults(monkeypatch, tmp_path, raw):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    path = config_path()
+    original = json.dumps(raw).encode()
+    path.write_bytes(original)
+    assert load_settings() == Settings()
+    assert path.with_suffix(".json.bak").read_bytes() == original
+    assert load_settings().presets[0].nodes == agent_nodes()
+
+
+def test_legacy_nodes_are_preserved(monkeypatch, tmp_path):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    config_path().write_text(json.dumps({"nodes": [{"name": "Custom", "prompt": "Keep this."}]}))
+    settings = load_settings()
+    assert settings.presets[0].nodes[0].prompt == "Keep this."
+    assert config_path().exists()
 
 
 def test_defaults_are_the_single_editable_pipeline():

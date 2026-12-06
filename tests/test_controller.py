@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from speako.app import SpeakoController
 from speako.config import Preset, Settings
 from speako.history import load_recent_recordings
+from speako.pipeline import process_audio
 
 
 @pytest.fixture
@@ -47,6 +48,21 @@ def test_delayed_paste_uses_original_foreground_window(controller, monkeypatch, 
         keys.release.assert_called_once_with("v")
     else:
         assert not keys.mock_calls
+
+
+def test_history_write_failure_still_delivers_output(controller, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("speako.pipeline.OpenAI", MagicMock())
+    save = MagicMock(side_effect=PermissionError("Access denied"))
+    monkeypatch.setattr("speako.pipeline.save_recording", save)
+    controller.settings.auto_paste = False
+    result = process_audio(None, controller.settings, Preset("Copy", uses_microphone=False),
+                           lambda _: None, clipboard_text="finished text")
+    controller._complete(result)
+    save.assert_called_once()
+    assert result["status"] == "completed"
+    controller.app.clipboard().setText.assert_called_once_with("finished text")
+    assert "history save failed: Access denied" in controller.popup.show_status.call_args.args[0]
 
 
 def test_quit_during_request_waits_for_thread_and_history(controller, monkeypatch, tmp_path):

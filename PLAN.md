@@ -46,3 +46,24 @@ Priority: Medium
 
 - [x] Load and edit instructions as plain text.
 - [x] Verify that opening and saving `Return <b>literal</b> tags.` preserves the exact prompt, including both tags.
+
+### 6. Deliver completed output when saving history fails — Codex — Complete
+
+Priority: Medium
+
+- [x] Separate output delivery from history persistence and report a history write error independently.
+- [x] Simulate an unwritable history file and verify that the completed text still reaches the clipboard without a second failed write.
+
+### 7. Recover from microphone startup failure — Codex — Complete
+
+Priority: Medium
+
+- [x] Close a stream that fails to start and retain it as the active stream only after successful startup.
+- [x] Simulate one failed start and verify that the next attempt opens a new stream and captures audio.
+
+### 8. Recover from malformed preset settings — Codex — Complete
+
+Priority: Medium
+
+- [x] Validate that settings contain at least one usable preset and route invalid settings through the existing backup-and-defaults recovery.
+- [x] Verify recovery for a preset missing its name and for an empty preset list. Confirm the original file is backed up and the default preset is usable.

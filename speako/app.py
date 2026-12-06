@@ -327,12 +327,15 @@ class SpeakoController(QObject):
             return
         text = str(result.get("final_output", ""))
         self.app.clipboard().setText(text)
+        status = "Copied to clipboard"
         if self.settings.auto_paste:
             target = self.target_window
-            self.popup.show_status("Copied · pasting automatically", auto_hide_ms=1800)
+            status = "Copied · pasting automatically"
             QTimer.singleShot(120, self, lambda: self._paste_result(target, text))
+        if "history_error" in result:
+            self.popup.show_status(f"{status} · history save failed: {result['history_error']}", auto_hide_ms=6000)
         else:
-            self.popup.show_status("Copied to clipboard", auto_hide_ms=1800)
+            self.popup.show_status(status, auto_hide_ms=1800)
 
     def _paste_result(self, target: int | None, text: str) -> None:
         if self.quitting or self.recording or self.app.clipboard().text() != text:

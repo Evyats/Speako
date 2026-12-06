@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -33,6 +34,14 @@ OUTPUT_CONTRACT = (
 
 def _now() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def _save_history(record: dict[str, Any]) -> None:
+    try:
+        save_recording(record)
+    except Exception as exc:
+        logging.exception("Could not save recording history")
+        record["history_error"] = str(exc) or type(exc).__name__
 
 
 def process_audio(
@@ -71,7 +80,7 @@ def process_audio(
     _check_cancelled(cancel_event)
     if not os.getenv("OPENAI_API_KEY"):
         record.update(status="failed", error="OPENAI_API_KEY is not set", completed_at=_now())
-        save_recording(record)
+        _save_history(record)
         raise RuntimeError(record["error"])
 
     client = OpenAI(timeout=60.0, max_retries=1)
@@ -129,8 +138,6 @@ def process_audio(
             })
             sequence += 1
         record.update(status="completed", final_output=text.strip(), completed_at=_now())
-        save_recording(record)
-        return record
     except Exception as exc:
         cancelled = isinstance(exc, ProcessingCancelled) or bool(cancel_event and cancel_event.is_set())
         error = "Processing cancelled" if cancelled else str(exc)
@@ -140,7 +147,6 @@ def process_audio(
             "name": "Workflow cancelled" if cancelled else "Workflow error",
             "status": "cancelled" if cancelled else "failed", "output": error,
         })
-        save_recording(record)
         if cancelled and not isinstance(exc, ProcessingCancelled):
             raise ProcessingCancelled(error) from exc
         raise
@@ -149,6 +155,8 @@ def process_audio(
             client.close()
         except Exception:
             pass
+        _save_history(record)
+    return record
 
 
 def run_node(client: OpenAI, node: PipelineNode, text: str) -> str:

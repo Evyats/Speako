@@ -78,27 +78,49 @@ def config_path() -> Path:
     return root / "settings.json"
 
 
+def _load_nodes(raw: object) -> list[PipelineNode]:
+    if not isinstance(raw, list):
+        raise ValueError("Expected a list of pipeline nodes")
+    nodes = [PipelineNode(**item) for item in raw]
+    for node in nodes:
+        fields = (node.name, node.prompt, node.model, node.reasoning_effort)
+        if not all(isinstance(value, str) and value.strip() for value in fields):
+            raise ValueError("Invalid pipeline node text")
+        if not isinstance(node.enabled, bool):
+            raise ValueError("Invalid node enabled flag")
+    return nodes
+
+
+def _load_preset(raw: object) -> Preset:
+    if not isinstance(raw, dict):
+        raise ValueError("Expected a preset object")
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Preset name is required")
+    microphone = raw.get("uses_microphone", True)
+    visible = raw.get("visible_in_chooser", True)
+    if not isinstance(microphone, bool) or not isinstance(visible, bool):
+        raise ValueError("Invalid preset flags")
+    return Preset(name, _load_nodes(raw.get("nodes", [])), microphone, visible)
+
+
 def load_settings() -> Settings:
     path = config_path()
     if not path.exists():
         return Settings()
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError("Expected a settings object")
         # Migrate the original single-pipeline settings without losing user edits.
         legacy_nodes = raw.pop("nodes", None)
         if "presets" in raw:
-            raw["presets"] = [
-                Preset(
-                    name=preset["name"],
-                    nodes=[PipelineNode(**node) for node in preset.get("nodes", [])],
-                    uses_microphone=preset.get("uses_microphone", True),
-                    visible_in_chooser=preset.get("visible_in_chooser", True),
-                )
-                for preset in raw["presets"]
-            ]
+            if not isinstance(raw["presets"], list) or not raw["presets"]:
+                raise ValueError("At least one preset is required")
+            raw["presets"] = [_load_preset(item) for item in raw["presets"]]
         elif legacy_nodes is not None:
             presets = default_presets()
-            presets[0].nodes = [PipelineNode(**node) for node in legacy_nodes]
+            presets[0].nodes = _load_nodes(legacy_nodes)
             raw["presets"] = presets
         return Settings(**raw)
     except (OSError, ValueError, TypeError):
