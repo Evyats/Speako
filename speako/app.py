@@ -29,6 +29,12 @@ def configure_logging() -> Path:
     return log_path
 
 
+def foreground_window() -> int | None:
+    get_window = ctypes.windll.user32.GetForegroundWindow
+    get_window.restype = ctypes.c_void_p
+    return get_window()
+
+
 class Bridge(QObject):
     hotkey_pressed = Signal()
     hotkey_released = Signal()
@@ -105,6 +111,7 @@ class SpeakoController(QObject):
     def __init__(self, app: QApplication) -> None:
         super().__init__()
         self.app = app
+        self.quitting = False
         self.settings = load_settings()
         app.setStyleSheet(theme_stylesheet(self.settings.theme == "dark"))
         self.recorder = Recorder()
@@ -165,6 +172,8 @@ class SpeakoController(QObject):
 
     @Slot()
     def _hotkey_pressed(self) -> None:
+        if self.quitting:
+            return
         logging.info("Hotkey pressed; recording=%s processing=%s", self.recording, self.processing)
         if self.processing:
             self._cancel_processing()
@@ -217,12 +226,14 @@ class SpeakoController(QObject):
 
     @Slot()
     def toggle(self) -> None:
+        if self.quitting:
+            return
         if self.processing:
             self._cancel_processing()
             return
         if not self.recording:
             try:
-                self.target_window = ctypes.windll.user32.GetForegroundWindow()
+                self.target_window = foreground_window()
                 self.recording_started_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
                 self.recorder.start(self.settings.input_device)
                 self.recording = True
@@ -244,6 +255,7 @@ class SpeakoController(QObject):
             self._process(audio, preset)
         except Exception as exc:
             self.recording = False
+            self.processing = False
             self._error(str(exc))
 
     def _process(self, audio, preset: Preset) -> None:
@@ -262,8 +274,17 @@ class SpeakoController(QObject):
         self.worker.failed.connect(self.thread.quit)
         self.worker.cancelled.connect(self.thread.quit)
         self.thread.finished.connect(self.worker.deleteLater)
+        self.thread.finished.connect(self._thread_finished)
         self.thread.finished.connect(self.thread.deleteLater)
         self.thread.start()
+
+    @Slot()
+    def _thread_finished(self) -> None:
+        self.worker = None
+        self.thread = None
+        self.processing = False
+        if self.quitting:
+            self.app.quit()
 
     @Slot()
     def _cancel_processing(self) -> None:
@@ -274,7 +295,8 @@ class SpeakoController(QObject):
 
     @Slot()
     def _processing_cancelled(self) -> None:
-        self.processing = False
+        if self.quitting:
+            return
         self.popup.show_status("Processing cancelled", auto_hide_ms=1800)
 
     @Slot(str)
@@ -283,28 +305,25 @@ class SpeakoController(QObject):
 
     @Slot(object)
     def _complete(self, result: dict) -> None:
+        if self.quitting:
+            return
         text = str(result.get("final_output", ""))
         self.app.clipboard().setText(text)
-        self.processing = False
         if self.settings.auto_paste:
+            target = self.target_window
             self.popup.show_status("Copied · pasting automatically", auto_hide_ms=1800)
-            QTimer.singleShot(120, self._paste_result)
+            QTimer.singleShot(120, self, lambda: self._paste_result(target, text))
         else:
             self.popup.show_status("Copied to clipboard", auto_hide_ms=1800)
 
-    @Slot()
-    def _paste_result(self) -> None:
-        try:
-            if self.target_window:
-                ctypes.windll.user32.SetForegroundWindow(self.target_window)
-            QTimer.singleShot(80, self._send_paste)
-        except Exception as exc:
-            self._report_paste_failure(exc)
-
-    @Slot()
-    def _send_paste(self) -> None:
+    def _paste_result(self, target: int | None, text: str) -> None:
+        if self.quitting or self.recording or self.app.clipboard().text() != text:
+            return
         try:
             controller = keyboard.Controller()
+            if not target or foreground_window() != target:
+                self.popup.show_status("Copied · original window is not active", auto_hide_ms=1800)
+                return
             with controller.pressed(keyboard.Key.ctrl):
                 controller.press("v")
                 controller.release("v")
@@ -317,7 +336,8 @@ class SpeakoController(QObject):
 
     @Slot(str)
     def _error(self, message: str) -> None:
-        self.processing = False
+        if self.quitting:
+            return
         self.chooser.hide()
         self.popup.show_error(message, auto_hide_ms=6000)
 
@@ -343,9 +363,15 @@ class SpeakoController(QObject):
             self.open_settings()
 
     def quit(self) -> None:
+        if self.quitting:
+            return
+        self.quitting = True
         self.hotkey.stop()
         self.chooser.hide()
         self.tray.hide()
+        if self.thread is not None:
+            self.worker.request_cancel()
+            return
         self.app.quit()
 
 

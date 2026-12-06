@@ -1,0 +1,79 @@
+import threading
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
+
+from speako.app import SpeakoController
+from speako.config import Preset, Settings
+from speako.history import load_recent_recordings
+
+
+@pytest.fixture
+def controller():
+    qt = QCoreApplication.instance() or QCoreApplication([])
+    ctrl = SpeakoController.__new__(SpeakoController)
+    QObject.__init__(ctrl)
+    ctrl.app = MagicMock()
+    ctrl.popup = MagicMock()
+    ctrl.chooser = MagicMock()
+    ctrl.tray = MagicMock()
+    ctrl.hotkey = MagicMock()
+    ctrl.settings = Settings()
+    ctrl.quitting = ctrl.recording = False
+    ctrl.recording_started_at = None
+    yield ctrl
+    qt.processEvents()
+
+
+@pytest.mark.parametrize("foreground", [None, 22, 11])
+def test_delayed_paste_uses_original_foreground_window(controller, monkeypatch, foreground):
+    clipboard = controller.app.clipboard()
+    clipboard.setText.side_effect = lambda text: setattr(clipboard.text, "return_value", text)
+    keys = MagicMock()
+    monkeypatch.setattr("speako.app.keyboard.Controller", lambda: keys)
+    monkeypatch.setattr("speako.app.foreground_window", lambda: foreground)
+    callbacks = []
+    monkeypatch.setattr(QTimer, "singleShot", lambda delay, context, callback: callbacks.append(callback))
+    controller.target_window = 11
+    controller._complete({"final_output": "transcript"})
+    controller.target_window = 22
+    callbacks.pop()()
+    assert clipboard.text() == "transcript"
+    if foreground == 11:
+        keys.press.assert_called_once_with("v")
+        keys.release.assert_called_once_with("v")
+    else:
+        assert not keys.mock_calls
+
+
+def test_quit_during_request_waits_for_thread_and_history(controller, monkeypatch, tmp_path):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    entered, closed = threading.Event(), threading.Event()
+
+    def transcribe(**kwargs):
+        entered.set()
+        assert closed.wait(5)
+        raise RuntimeError("request closed")
+
+    client = SimpleNamespace(
+        audio=SimpleNamespace(transcriptions=SimpleNamespace(create=transcribe)),
+        close=closed.set,
+    )
+    monkeypatch.setattr("speako.pipeline.OpenAI", lambda **kwargs: client)
+    loop = QEventLoop()
+    controller.app.quit.side_effect = loop.quit
+    controller.processing = True
+    controller._process(None, Preset("Raw"))
+    assert entered.wait(5)
+    controller.quit()
+    controller.quit()
+    assert closed.is_set()
+    controller.app.quit.assert_not_called()
+    QTimer.singleShot(5000, loop, loop.quit)
+    loop.exec()
+    controller.app.quit.assert_called_once()
+    assert controller.thread is None
+    assert load_recent_recordings()[0]["status"] == "cancelled"
