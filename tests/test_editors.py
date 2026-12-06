@@ -18,6 +18,16 @@ def test_save_preserves_literal_instructions():
     assert editor.value().prompt == prompt
 
 
+def test_sol_reasoning_starts_at_low():
+    app = QApplication.instance() or QApplication([])
+    editor = NodeEditor()
+    editor.model.setCurrentIndex(editor.model.findData("gpt-6.2-sol"))
+    assert editor.reasoning.findData("none") == -1
+    assert editor.value().reasoning_effort == "low"
+    editor.model.setCurrentIndex(editor.model.findData("gpt-6-luna"))
+    assert editor.reasoning.findData("none") >= 0
+
+
 def test_shortcut_validation_before_save(monkeypatch, tmp_path):
     app = QApplication.instance() or QApplication([])
     monkeypatch.setenv("APPDATA", str(tmp_path))

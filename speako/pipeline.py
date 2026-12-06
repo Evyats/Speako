@@ -10,7 +10,7 @@ from typing import Any
 
 from openai import OpenAI
 
-from .config import PipelineNode, Preset, Settings
+from .config import TRANSCRIBE, PipelineNode, Preset, Settings
 from .history import save_recording
 
 
@@ -93,7 +93,10 @@ def process_audio(
             started = time.perf_counter()
             transcription_args = {"model": settings.transcription_model, "file": audio}
             if settings.transcription_language != "auto":
-                transcription_args["language"] = settings.transcription_language
+                if settings.transcription_model == TRANSCRIBE:
+                    transcription_args["languages"] = [settings.transcription_language]
+                else:
+                    transcription_args["language"] = settings.transcription_language
             transcription = client.audio.transcriptions.create(**transcription_args)
             _check_cancelled(cancel_event)
             text = transcription.text.strip()

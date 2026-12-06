@@ -36,14 +36,15 @@ def test_legacy_nodes_are_preserved(monkeypatch, tmp_path):
 
 def test_defaults_are_the_single_editable_pipeline():
     settings = Settings()
-    assert settings.transcription_model == "gpt-4o-mini-transcribe"
+    assert settings.transcription_model == "gpt-transcribe"
     assert settings.transcription_language == "auto"
     assert settings.auto_paste is True
     assert [node.name for node in settings.presets[0].nodes] == [
         "Translate to English",
         "Shape as an agent prompt",
     ]
-    assert all(node.reasoning_effort == "none" for node in settings.presets[0].nodes)
+    assert [node.reasoning_effort for node in settings.presets[0].nodes] == ["none", "low"]
+    assert settings.presets[1].nodes[0].reasoning_effort == "none"
     assert settings.presets[0].uses_microphone
     assert len(settings.presets) == 3
 
@@ -53,6 +54,25 @@ def test_default_nodes_are_not_shared():
     second = agent_nodes()
     first[0].name = "Changed"
     assert second[0].name == "Translate to English"
+
+
+@pytest.mark.parametrize("old_model", ["gpt-4o-mini-transcribe", "gpt-4o-transcribe"])
+def test_saved_models_migrate_with_reasoning(monkeypatch, tmp_path, old_model):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    nodes = [
+        {"name": "Shape as an agent prompt", "model": "gpt-5.6-luna"},
+        {"name": "Custom", "model": "gpt-5.6-terra", "reasoning_effort": "high"},
+        {"name": "Custom", "model": "gpt-5.6-sol", "reasoning_effort": "none"},
+    ]
+    config_path().write_text(json.dumps({
+        "transcription_model": old_model,
+        "presets": [{"name": "My workflow", "nodes": [dict(n, prompt="Custom prompt") for n in nodes]}],
+    }))
+    settings = load_settings()
+    assert settings.transcription_model == "gpt-transcribe"
+    assert [(n.model, n.reasoning_effort) for n in settings.presets[0].nodes] == [
+        ("gpt-6-luna", "low"), ("gpt-6.1-terra", "high"), ("gpt-6.2-sol", "low"),
+    ]
 
 
 def test_qt_hotkey_is_converted_for_pynput():

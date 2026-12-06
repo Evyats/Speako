@@ -4,18 +4,19 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPalette
 from PySide6.QtWidgets import QApplication, QComboBox, QStyledItemDelegate, QStyleOptionViewItem
 
+from ..config import LUNA, SOL, TERRA, TRANSCRIBE
+
 MODEL_ROLE = Qt.ItemDataRole.UserRole
 STATS_ROLE = Qt.ItemDataRole.UserRole + 1
 RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 2
 
 TEXT_MODELS = [
-    ("gpt-5.6-luna", (5, 3, 1), True),
-    ("gpt-5.6-terra", (4, 4, 2), False),
-    ("gpt-5.6-sol", (2, 5, 5), False),
+    (LUNA, (5, 3, 1), True),
+    (TERRA, (4, 4, 2), False),
+    (SOL, (2, 5, 5), False),
 ]
 TRANSCRIBE_MODELS = [
-    ("gpt-4o-mini-transcribe", (5, 4, 1), True),
-    ("gpt-4o-transcribe", (4, 5, 2), False),
+    (TRANSCRIBE, (4, 5, 2), True),
 ]
 
 

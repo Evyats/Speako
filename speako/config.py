@@ -6,12 +6,20 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
+LUNA = "gpt-6-luna"
+TERRA = "gpt-6.1-terra"
+SOL = "gpt-6.2-sol"
+TRANSCRIBE = "gpt-transcribe"
+OLD_TEXT_MODELS = {"gpt-5.6-luna": LUNA, "gpt-5.6-terra": TERRA, "gpt-5.6-sol": SOL}
+PROMPT_NODE_NAME = "Shape as an agent prompt"
+
+
 @dataclass
 class PipelineNode:
     name: str
     prompt: str
     enabled: bool = True
-    model: str = "gpt-5.6-luna"
+    model: str = LUNA
     reasoning_effort: str = "none"
 
 
@@ -26,7 +34,8 @@ def agent_nodes() -> list[PipelineNode]:
             ),
         ),
         PipelineNode(
-            name="Shape as an agent prompt",
+            name=PROMPT_NODE_NAME,
+            reasoning_effort="low",
             prompt=(
                 "Rewrite the input as a concise, professional prompt for an AI agent. "
                 "Remove filler, repetition, false starts, and irrelevant muttering. Replace "
@@ -65,7 +74,7 @@ def default_presets() -> list[Preset]:
 class Settings:
     hotkey: str = "Ctrl+Alt+Space"
     input_device: int | None = None
-    transcription_model: str = "gpt-4o-mini-transcribe"
+    transcription_model: str = TRANSCRIBE
     transcription_language: str = "auto"
     auto_paste: bool = True
     theme: str = "light"
@@ -81,13 +90,20 @@ def config_path() -> Path:
 def _load_nodes(raw: object) -> list[PipelineNode]:
     if not isinstance(raw, list):
         raise ValueError("Expected a list of pipeline nodes")
-    nodes = [PipelineNode(**item) for item in raw]
+    # Files predating per-node model selection used Luna implicitly.
+    nodes = [PipelineNode(**{"model": "gpt-5.6-luna", **item}) for item in raw]
     for node in nodes:
         fields = (node.name, node.prompt, node.model, node.reasoning_effort)
         if not all(isinstance(value, str) and value.strip() for value in fields):
             raise ValueError("Invalid pipeline node text")
         if not isinstance(node.enabled, bool):
             raise ValueError("Invalid node enabled flag")
+        if node.model in OLD_TEXT_MODELS:
+            node.model = OLD_TEXT_MODELS[node.model]
+            if node.name == PROMPT_NODE_NAME and node.reasoning_effort == "none":
+                node.reasoning_effort = "low"
+        if node.model == SOL and node.reasoning_effort == "none":
+            node.reasoning_effort = "low"
     return nodes
 
 
@@ -122,6 +138,8 @@ def load_settings() -> Settings:
             presets = default_presets()
             presets[0].nodes = _load_nodes(legacy_nodes)
             raw["presets"] = presets
+        if raw.get("transcription_model") in ("gpt-4o-mini-transcribe", "gpt-4o-transcribe"):
+            raw["transcription_model"] = TRANSCRIBE
         return Settings(**raw)
     except (OSError, ValueError, TypeError):
         # Don't silently discard a settings file we failed to parse — preserve

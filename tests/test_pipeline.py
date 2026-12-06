@@ -27,7 +27,7 @@ def test_node_call_contains_only_its_instruction_and_current_text():
     assert result == "processed: raw words"
     assert responses.calls == [
         {
-            "model": "gpt-5.6-luna",
+            "model": "gpt-6-luna",
             "instructions": f"Clean this text\n\n{OUTPUT_CONTRACT}",
             "input": "raw words",
             "reasoning": {"effort": "low"},
@@ -79,7 +79,9 @@ def test_transcription_language_is_omitted_for_auto_and_sent_for_hebrew(monkeypa
     process_audio(audio, Settings(transcription_language="he", presets=[preset]), preset, lambda _: None)
 
     assert "language" not in calls[0]
-    assert calls[1]["language"] == "he"
+    assert "languages" not in calls[0]
+    assert "language" not in calls[1]
+    assert calls[1]["languages"] == ["he"]
 
 
 def test_cancellation_after_transcription_stops_before_nodes(monkeypatch, tmp_path):
